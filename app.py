@@ -1,4 +1,3 @@
-
 import streamlit as st
 import ast
 import pandas as pd
@@ -145,11 +144,9 @@ if shot_position is None:
 shot_x, shot_y = shot_position
 
 
-# Originale Schussgeschwindigkeit laden
 original_shot_speed = selected_shot["ShotSpeed"]
 
 
-# Spieler der ausgewaehlten Spielsituation laden
 players = []
 
 for i in range(1, 13):
@@ -178,7 +175,6 @@ for i in range(1, 13):
     })
 
 
-# Schuetzen-Slot bestimmen
 shooter_slot = get_shooter_slot(selected_shot)
 
 shooter_index = next(
@@ -191,7 +187,6 @@ shooter_index = next(
 )
 
 
-# Zieltor bestimmen
 goal_x = get_target_goal_x(
     shot_x,
     shot_y
@@ -215,7 +210,6 @@ with left:
         )
 
 
-# Verschobene Spielerpositionen in die Schussdaten uebernehmen
 moved_shot = selected_shot.copy()
 
 for player in players:
@@ -227,12 +221,10 @@ for player in players:
     ])
 
 
-# Datensatz fuer Pressure-Berechnung aktualisieren
 pressure_df = df.copy()
 pressure_df.loc[selected_index] = moved_shot
 
 
-# Aktuelle Position des Schuetzen
 shooter = next(
     (
         player
@@ -313,7 +305,6 @@ with right:
                     "N/A"
                 )
 
-        # AttackScore und Einzelkomponenten berechnen
         try:
             attack_score, component_values = (
                 calculate_attack_score_for_shot(
@@ -343,7 +334,6 @@ with right:
                 f"Could not calculate AttackScore: {e}"
             )
 
-        # AttackScore anzeigen
         if attack_score is not None:
             score_display.metric(
                 "AttackScore",
@@ -356,7 +346,6 @@ with right:
                 "N/A"
             )
 
-        # Erklärung des AttackScores öffnen
         if st.button(
             "How is the AttackScore calculated?",
             use_container_width=True
