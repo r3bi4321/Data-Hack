@@ -1,20 +1,40 @@
 
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+    font-family: 'Inter', sans-serif;
+}
+
 .stApp {
     background: linear-gradient(135deg, #f3f6ff, #e8efff);
     color: #14233f;
-    font-family: Arial, sans-serif;
+    font-family: 'Inter', sans-serif;
 }
 
+.stApp,
+.stApp p,
+.stApp label,
+.stApp span,
+.stApp div,
+.stApp input,
+.stApp button,
+.stApp textarea {
+    font-family: 'Inter', sans-serif;
+}
+
+/* Header */
 header[data-testid="stHeader"] {
-    display: none;
+    background: transparent;
 }
 
+/* Hauptbereich */
 .stAppViewBlockContainer {
     padding-top: 1.2rem;
     padding-left: 1.5rem;
     padding-right: 1.5rem;
 }
 
+/* Sidebar */
 [data-testid="stSidebar"] {
     background-color: #101d32;
     min-width: 10em;
@@ -25,6 +45,12 @@ header[data-testid="stHeader"] {
     padding: 1rem 0.8rem;
 }
 
+/* Einklapp-Button ausblenden */
+[data-testid="stSidebarCollapseButton"] {
+    display: none !important;
+}
+
+/* Sidebar-Titel */
 [data-testid="stSidebar"] h2 {
     color: white;
     font-size: 17px;
@@ -45,6 +71,7 @@ header[data-testid="stHeader"] {
     margin-top: 30px;
 }
 
+/* Haupttitel */
 .main-page {
     width: 100%;
     margin-bottom: 15px;
@@ -74,6 +101,7 @@ header[data-testid="stHeader"] {
     margin-top: -8px;
 }
 
+/* Selectbox */
 .stSelectbox label {
     color: #14233f;
     font-weight: 700;
@@ -87,13 +115,14 @@ header[data-testid="stHeader"] {
     min-height: 42px;
 }
 
+/* Überschriften */
 .stSubheader {
     color: #14233f;
     font-size: 17px;
     font-weight: 700;
 }
 
-
+/* Container */
 [data-testid="stVerticalBlockBorderWrapper"] {
     background-color: rgba(255, 255, 255, 0.9);
     border: 1px solid #d5e0f7;
@@ -102,6 +131,7 @@ header[data-testid="stHeader"] {
     box-shadow: 0 3px 10px rgba(35, 65, 110, 0.05);
 }
 
+/* Metriken */
 [data-testid="stMetricLabel"] {
     color: #172b4d;
     font-weight: 700;
@@ -114,6 +144,43 @@ header[data-testid="stHeader"] {
     font-weight: 800;
 }
 
+/* Number Input Labels */
+[data-testid="stNumberInput"] label {
+    color: #172b4d;
+    font-weight: 700;
+    font-size: 14px;
+}
+
+/* Number Input Field */
+[data-testid="stNumberInput"] input {
+    color: #14233f !important;
+    font-family: 'Inter', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    background-color: white !important;
+    border-radius: 10px;
+}
+
+/* Plus- und Minus-Buttons */
+[data-testid="stNumberInput"] button {
+    color: #ffffff !important;
+    background-color: #182b45 !important;
+    border-color: #182b45 !important;
+}
+
+[data-testid="stNumberInput"] button svg {
+    fill: #ffffff !important;
+    stroke: #ffffff !important;
+    color: #ffffff !important;
+}
+
+/* Hover-Effekt */
+[data-testid="stNumberInput"] button:hover {
+    background-color: #304966 !important;
+    border-color: #304966 !important;
+}
+
+/* Allgemeine Buttons */
 .stButton button {
     background-color: #101d32;
     color: white;
@@ -130,11 +197,13 @@ header[data-testid="stHeader"] {
     border: none;
 }
 
+/* Diagramme */
 [data-testid="stPyplot"] {
     border-radius: 12px;
     overflow: hidden;
 }
 
+/* Trennlinien */
 hr {
     border-color: #d5e0f7;
 }

@@ -1,3 +1,4 @@
+
 import streamlit as st
 import ast
 import pandas as pd
@@ -15,6 +16,8 @@ from Calculations.attackScore import (
 
 from Calculations.distance import calculate_shot_distance
 
+from attackScoreInfo import show_attack_score_info
+
 
 st.set_page_config(
     page_title="Chance Check",
@@ -26,20 +29,21 @@ st.set_page_config(
 css_file = Path(__file__).resolve().parent / "style.css"
 
 with open(css_file) as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+    st.markdown(
+        f"<style>{f.read()}</style>",
+        unsafe_allow_html=True
+    )
+
 
 def html(text):
-    """
-    Entfernt Einrueckung und Leerzeilen aus HTML-Text.
-    Streamlit liest st.markdown als Markdown, und Zeilen mit 4 oder mehr
-    Leerzeichen (oder Leerzeilen im HTML) werden sonst als Code-Block
-    angezeigt statt als HTML.
-    """
-    return "".join(line.strip() + " " for line in text.splitlines() if line.strip())
+    return "".join(
+        line.strip() + " "
+        for line in text.splitlines()
+        if line.strip()
+    )
 
 
 with st.sidebar:
-
     st.markdown(
         html("""
         <div class="sidebar-content">
@@ -49,23 +53,29 @@ with st.sidebar:
                 DATA HACK 2026<br>
                 Built with Python & Streamlit
             </div>
-
         </div>
         """),
         unsafe_allow_html=True
     )
 
-def parse_coordinate(coordinate):
 
-    if pd.isna(coordinate):
+def parse_coordinate(coordinate):
+    if coordinate is None:
         return None
 
     try:
-        position = ast.literal_eval(coordinate)
+        if pd.isna(coordinate):
+            return None
+    except (ValueError, TypeError):
+        return None
+
+    try:
+        position = ast.literal_eval(str(coordinate))
         return float(position[0]), float(position[1])
 
     except (ValueError, TypeError, SyntaxError, IndexError):
         return None
+
 
 st.markdown(
     html("""
@@ -86,6 +96,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+
 shots = df[df["EventType"] == "Shot"].copy()
 
 if shots.empty:
@@ -94,11 +105,9 @@ if shots.empty:
 
 
 def format_attack_option(i):
-
     shot = shots.loc[i]
 
     period = shot["Period"]
-
     match_clock = int(shot["MatchClock"])
 
     minutes = match_clock // 60
@@ -120,7 +129,9 @@ selected_index = st.selectbox(
     format_func=format_attack_option
 )
 
+
 selected_shot = shots.loc[selected_index]
+
 
 shot_position = parse_coordinate(
     selected_shot["EventStartCoordinate"]
@@ -130,17 +141,25 @@ if shot_position is None:
     st.warning("Shot coordinates are not available.")
     st.stop()
 
+
 shot_x, shot_y = shot_position
 
+
+# Originale Schussgeschwindigkeit laden
+original_shot_speed = selected_shot["ShotSpeed"]
+
+
+# Spieler der ausgewaehlten Spielsituation laden
 players = []
 
 for i in range(1, 13):
-
     player_id = selected_shot.get(f"StartPlayerId{i}")
     jersey_number = selected_shot.get(f"StartPlayerJersey{i}")
     player_team = selected_shot.get(f"StartPlayerTeam{i}")
 
-    coordinate = selected_shot.get(f"StartPlayerCoordinates{i}")
+    coordinate = selected_shot.get(
+        f"StartPlayerCoordinates{i}"
+    )
 
     position = parse_coordinate(coordinate)
 
@@ -158,26 +177,33 @@ for i in range(1, 13):
         "slot": i
     })
 
+
+# Schuetzen-Slot bestimmen
+shooter_slot = get_shooter_slot(selected_shot)
+
+shooter_index = next(
+    (
+        index
+        for index, player in enumerate(players)
+        if player["slot"] == shooter_slot
+    ),
+    None
+)
+
+
+# Zieltor bestimmen
+goal_x = get_target_goal_x(
+    shot_x,
+    shot_y
+)
+
+
 left, right = st.columns([1.8, 1])
 
+
 with left:
-
     with st.container(border=True):
-
         st.subheader("Game Situation")
-
-        shooter_slot = get_shooter_slot(selected_shot)
-
-        shooter_index = next(
-            (
-                index
-                for index, player in enumerate(players)
-                if player["slot"] == shooter_slot
-            ),
-            None
-        )
-
-        goal_x = get_target_goal_x(shot_x, shot_y)
 
         players = draw_movable_rink(
             players,
@@ -188,10 +214,11 @@ with left:
             goal_x=goal_x
         )
 
+
+# Verschobene Spielerpositionen in die Schussdaten uebernehmen
 moved_shot = selected_shot.copy()
 
 for player in players:
-
     slot = player["slot"]
 
     moved_shot[f"StartPlayerCoordinates{slot}"] = str([
@@ -200,20 +227,12 @@ for player in players:
     ])
 
 
-try:
+# Datensatz fuer Pressure-Berechnung aktualisieren
+pressure_df = df.copy()
+pressure_df.loc[selected_index] = moved_shot
 
-    attack_score = calculate_attack_score_for_shot(
-        moved_shot,
-        df,
-        shooter_slot=shooter_slot,
-        goal_x=goal_x
-    )
 
-except Exception as e:
-
-    attack_score = None
-    st.error(f"Could not calculate AttackScore: {e}")
-
+# Aktuelle Position des Schuetzen
 shooter = next(
     (
         player
@@ -223,8 +242,8 @@ shooter = next(
     None
 )
 
-if shooter is not None:
 
+if shooter is not None:
     shot_distance = calculate_shot_distance(
         shooter["x"],
         shooter["y"],
@@ -233,35 +252,24 @@ if shooter is not None:
     )
 
 else:
-
     shot_distance = None
 
-shot_speed = selected_shot["ShotSpeed"]
 
 with right:
-
     with st.container(border=True):
-
         st.subheader("Attack Analysis")
 
-        if attack_score is not None:
+        score_display = st.empty()
 
-            st.metric(
-                "AttackScore",
-                f"{attack_score:.2f} / 100"
-            )
+        behind_goal = (
+            shooter is not None
+            and is_behind_goal(shooter["x"], goal_x)
+        )
 
-        else:
-
-            st.metric(
-                "AttackScore",
-                "N/A"
-            )
-
-        if shooter is not None and is_behind_goal(shooter["x"], goal_x):
-
+        if behind_goal:
             st.caption(
-                "Shooter is behind the goal: no direct shot on goal possible."
+                "Shooter is behind the goal: "
+                "no direct shot on goal possible."
             )
 
         st.divider()
@@ -269,33 +277,91 @@ with right:
         col1, col2 = st.columns(2)
 
         with col1:
-
             if shot_distance is not None:
-
                 st.metric(
                     "Shot Distance",
                     f"{shot_distance:.2f} m"
                 )
 
             else:
-
                 st.metric(
                     "Shot Distance",
                     "N/A"
                 )
 
         with col2:
+            if pd.notna(original_shot_speed):
+                original_shot_speed = float(
+                    original_shot_speed
+                )
 
-            if pd.notna(shot_speed):
-
-                st.metric(
-                    "Shot Speed",
-                    f"{shot_speed:.1f} km/h"
+                simulated_shot_speed = st.number_input(
+                    "Shot Speed (km/h)",
+                    min_value=0.0,
+                    max_value=200.0,
+                    value=original_shot_speed,
+                    step=0.1,
+                    format="%.1f",
+                    key=f"shot_speed_{selected_index}"
                 )
 
             else:
+                simulated_shot_speed = None
 
                 st.metric(
                     "Shot Speed",
                     "N/A"
                 )
+
+        # AttackScore und Einzelkomponenten berechnen
+        try:
+            attack_score, component_values = (
+                calculate_attack_score_for_shot(
+                    moved_shot,
+                    pressure_df,
+                    shooter_slot=shooter_slot,
+                    goal_x=goal_x,
+                    shot_speed=simulated_shot_speed,
+                    return_components=True
+                )
+            )
+
+        except Exception as e:
+            attack_score = None
+
+            component_values = {
+                "D": None,
+                "A": None,
+                "V": None,
+                "T": None,
+                "P": None,
+                "C_L": None,
+                "G": None
+            }
+
+            st.error(
+                f"Could not calculate AttackScore: {e}"
+            )
+
+        # AttackScore anzeigen
+        if attack_score is not None:
+            score_display.metric(
+                "AttackScore",
+                f"{attack_score:.2f} / 100"
+            )
+
+        else:
+            score_display.metric(
+                "AttackScore",
+                "N/A"
+            )
+
+        # Erklärung des AttackScores öffnen
+        if st.button(
+            "How is the AttackScore calculated?",
+            use_container_width=True
+        ):
+            show_attack_score_info(
+                attack_score=attack_score,
+                component_values=component_values
+            )

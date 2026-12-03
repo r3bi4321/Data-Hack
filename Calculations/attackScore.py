@@ -1,6 +1,10 @@
+
+import pandas as pd
+import ast
+import math
+
 from Calculations.angle import calculate_shot_angle
 from Calculations.distance import calculate_shot_distance
-from Calculations.shotSpeed import calculate_shot_speed
 from Calculations.entryToShot import calculate_entry_to_shot_time
 
 from Calculations.pressure import (
@@ -12,18 +16,24 @@ from Calculations.shotLineCoverage import (
     calculate_shot_line_coverage
 )
 
-import pandas as pd
-import ast
+from Calculations.goaliePositioning import (
+    calculate_goalie_positioning_score
+)
 
 
 WEIGHTS = {
-    "D": 2.0,
-    "A": 2.0,
+    "D": 1.0,
+    "A": 1.0,
     "V": 1.0,
     "T": 1.0,
-    "P": 3.0,
-    "C_L": 3.0
+    "P": 5.0,
+    "C_L": 5.0,
+    "G": 10.0
 }
+
+BEHIND_GOAL_SCORE = 5.0
+PRESSURE_SENSITIVITY = 2.0
+
 
 def normalize_id(value):
     if pd.isna(value):
@@ -31,8 +41,10 @@ def normalize_id(value):
 
     try:
         number = float(value)
+
         if number.is_integer():
             return str(int(number))
+
     except (ValueError, TypeError):
         pass
 
@@ -40,28 +52,25 @@ def normalize_id(value):
 
 
 def parse_coordinate(coordinate):
-    if pd.isna(coordinate):
+    if coordinate is None:
         return None
 
     try:
-        position = ast.literal_eval(coordinate)
+        if pd.isna(coordinate):
+            return None
+    except (ValueError, TypeError):
+        return None
+
+    try:
+        position = ast.literal_eval(str(coordinate))
         return float(position[0]), float(position[1])
+
     except (ValueError, TypeError, SyntaxError, IndexError):
         return None
 
 
-BEHIND_GOAL_SCORE = 5.0     # Goal only posible by a deflected shot 
-
-
 def is_behind_goal(shooter_x, goal_x):
-    """
-    True, wenn der Schuetze auf oder hinter der Torlinie steht.
-    goal_x ist 26 (rechtes Tor) oder -26 (linkes Tor). Von dort kann man
-    nicht aufs Tor schiessen, weil das Tor selbst im Weg steht.
-    """
-
     direction = 1 if goal_x >= 0 else -1
-
     return shooter_x * direction >= abs(goal_x)
 
 
@@ -95,8 +104,10 @@ def get_opponent_positions(shot):
     opponent_positions = []
 
     for i in range(1, 13):
+        player_id = normalize_id(
+            shot[f"StartPlayerId{i}"]
+        )
 
-        player_id = normalize_id(shot[f"StartPlayerId{i}"])
         player_team = shot[f"StartPlayerTeam{i}"]
         coordinate = shot[f"StartPlayerCoordinates{i}"]
 
@@ -118,13 +129,9 @@ def get_opponent_positions(shot):
 
 
 def get_shooter_slot(shot):
-    """
-    Findet den Schuetzen: der Spieler des schiessenden Teams, der zum
-    Zeitpunkt des Schusses am naechsten an EventStartCoordinate steht.
-    Gibt die Spaltennummer (1-12) zurueck oder None.
-    """
-
-    event_position = parse_coordinate(shot["EventStartCoordinate"])
+    event_position = parse_coordinate(
+        shot["EventStartCoordinate"]
+    )
 
     if event_position is None:
         return None
@@ -136,9 +143,11 @@ def get_shooter_slot(shot):
     best_distance = None
 
     for i in range(1, 13):
-
         player_team = shot[f"StartPlayerTeam{i}"]
-        position = parse_coordinate(shot[f"StartPlayerCoordinates{i}"])
+
+        position = parse_coordinate(
+            shot[f"StartPlayerCoordinates{i}"]
+        )
 
         if pd.isna(player_team) or position is None:
             continue
@@ -159,17 +168,10 @@ def get_shooter_slot(shot):
 
 
 def get_shot_position(shot, shooter_slot=None):
-    """
-    Position des Schuetzen = Koordinaten des Spielers
-    (StartPlayerCoordinates), nicht die des Events.
-    Nur wenn kein Schuetze gefunden wird, gilt EventStartCoordinate.
-    """
-
     if shooter_slot is None:
         shooter_slot = get_shooter_slot(shot)
 
     if shooter_slot is not None:
-
         position = parse_coordinate(
             shot[f"StartPlayerCoordinates{shooter_slot}"]
         )
@@ -177,11 +179,18 @@ def get_shot_position(shot, shooter_slot=None):
         if position is not None:
             return position
 
-    return parse_coordinate(shot["EventStartCoordinate"])
+    return parse_coordinate(
+        shot["EventStartCoordinate"]
+    )
 
 
 def calculate_shot_pressure(shot):
-    """Pressure fuer einen Schuss, mit der Spielerposition des Schuetzen."""
+    """
+    Berechnet den Pressure-Wert eines einzelnen Schusses.
+
+    Beruecksichtigt die Position des Schuetzen und die
+    Positionen der gegnerischen Feldspieler.
+    """
 
     position = get_shot_position(shot)
     opponents = get_opponent_positions(shot)
@@ -189,11 +198,88 @@ def calculate_shot_pressure(shot):
     if position is None or not opponents:
         return None
 
-    return calculate_pressure(position[0], position[1], opponents)
+    return calculate_pressure(
+        position[0],
+        position[1],
+        opponents
+    )
 
 
-def calculate_attack_score(D, A, V, T, P, C_L, weights=None):
+def calculate_pressure_factor(
+    selected_shot,
+    df,
+    shooter_slot=None
+):
+    opponent_positions = get_opponent_positions(
+        selected_shot
+    )
 
+    if not opponent_positions:
+        return None
+
+    shot_position = get_shot_position(
+        selected_shot,
+        shooter_slot=shooter_slot
+    )
+
+    if shot_position is None:
+        return None
+
+    pressure = calculate_pressure(
+        shot_position[0],
+        shot_position[1],
+        opponent_positions
+    )
+
+    reference_shots = df[
+        (df["EventType"] == "Shot")
+        & (df.index != selected_shot.name)
+    ]
+
+    pressure_values = reference_shots.apply(
+        calculate_shot_pressure,
+        axis=1
+    ).dropna()
+
+    if pressure_values.empty:
+        attack_pressure = (
+            100 * math.exp(-PRESSURE_SENSITIVITY * pressure)
+        )
+
+    else:
+        p_min = pressure_values.min()
+        p_max = pressure_values.max()
+
+        if p_max > p_min:
+            attack_pressure = calculate_attack_pressure(
+                pressure,
+                p_min,
+                p_max
+            )
+
+        else:
+            attack_pressure = (
+                100 * math.exp(-PRESSURE_SENSITIVITY * pressure)
+            )
+
+    attack_pressure = max(
+        1.0,
+        min(100.0, attack_pressure)
+    )
+
+    return attack_pressure
+
+
+def calculate_attack_score(
+    D,
+    A,
+    V,
+    T,
+    P,
+    C_L,
+    G,
+    weights=None
+):
     if weights is None:
         weights = WEIGHTS
 
@@ -203,97 +289,162 @@ def calculate_attack_score(D, A, V, T, P, C_L, weights=None):
         "V": V,
         "T": T,
         "P": P,
-        "C_L": C_L
+        "C_L": C_L,
+        "G": G
     }
 
-    if any(value is None or pd.isna(value) for value in values.values()):
+    if any(
+        value is None or pd.isna(value)
+        for value in values.values()
+    ):
         return None
-
-    total_weight = sum(weights.values())
-
-    if total_weight <= 0:
-        raise ValueError("Total weight must be positive.")
 
     if any(weight < 0 for weight in weights.values()):
         raise ValueError("Weights cannot be negative.")
+
+    total_weight = sum(
+        weights[key]
+        for key in values
+    )
+
+    if total_weight <= 0:
+        raise ValueError("Total weight must be positive.")
 
     weighted_sum = sum(
         weights[key] * values[key]
         for key in values
     )
 
-    return round(weighted_sum / total_weight, 2)
+    return round(
+        weighted_sum / total_weight,
+        2
+    )
 
 
 def calculate_attack_score_for_shot(
-    selected_shot, df, shooter_slot=None, goal_x=None
+    selected_shot,
+    df,
+    shooter_slot=None,
+    goal_x=None,
+    shot_speed=None,
+    return_components=False
 ):
     """
-    shooter_slot: Spaltennummer (1-12) des Schuetzen. Wenn None, wird er
-    automatisch bestimmt (get_shooter_slot). Beim Verschieben von Spielern
-    muss er aus der Original-Zeile bestimmt und hier uebergeben werden.
+    Berechnet den gesamten AttackScore eines Schusses.
 
-    goal_x: Tor, auf das das Team schiesst (26 oder -26). Beim Verschieben
-    muss es aus der Originalposition bestimmt und hier uebergeben werden,
-    sonst springt das Tor, sobald der Schuetze die Mittellinie ueberquert.
+    Optional kann return_components=True gesetzt werden.
+    In diesem Fall werden der AttackScore und die einzelnen
+    Komponentenwerte gemeinsam zurueckgegeben.
+
+    shot_speed:
+        Optionaler simulierter Schussgeschwindigkeitswert.
+        Falls None, wird die Originalgeschwindigkeit verwendet.
     """
 
-    shot_position = get_shot_position(selected_shot, shooter_slot)
+    component_values = {
+        "D": None,
+        "A": None,
+        "V": None,
+        "T": None,
+        "P": None,
+        "C_L": None,
+        "G": None
+    }
+
+    def result(score):
+        if return_components:
+            return score, component_values
+
+        return score
+
+    shot_position = get_shot_position(
+        selected_shot,
+        shooter_slot
+    )
 
     if shot_position is None:
-        return None
+        return result(None)
 
     shot_x, shot_y = shot_position
 
     if goal_x is None:
-        goal_x = get_target_goal_x(shot_x, shot_y)
+        goal_x = get_target_goal_x(
+            shot_x,
+            shot_y
+        )
 
     if is_behind_goal(shot_x, goal_x):
-        return BEHIND_GOAL_SCORE
+        return result(BEHIND_GOAL_SCORE)
 
     distance = calculate_shot_distance(
-        shot_x, shot_y, goal_x=goal_x, goal_y=0
+        shot_x,
+        shot_y,
+        goal_x=goal_x,
+        goal_y=0
     )
+
+    D = max(
+        0,
+        min(100, 100 * (1 - distance / 30))
+    )
+
+    component_values["D"] = D
 
     angle = calculate_shot_angle(
-        shot_x, shot_y, goal_x=goal_x, goal_y=0
+        shot_x,
+        shot_y,
+        goal_x=goal_x,
+        goal_y=0
     )
 
-    shot_speed = selected_shot["ShotSpeed"]
+    A = max(
+        0,
+        min(100, 100 * (1 - angle / 90))
+    )
+
+    component_values["A"] = A
+
+    # Simulierte oder originale Schussgeschwindigkeit
+    if shot_speed is None:
+        shot_speed = selected_shot["ShotSpeed"]
 
     if pd.isna(shot_speed):
-        return None
+        return result(None)
 
+    V = max(
+        0,
+        min(100, float(shot_speed))
+    )
+
+    component_values["V"] = V
 
     entry_to_shot = calculate_entry_to_shot_time(
         df,
         selected_shot.name
     )
 
-    opponent_positions = get_opponent_positions(selected_shot)
+    T = (
+        max(0, min(100, 100 * (1 - entry_to_shot / 60)))
+        if entry_to_shot is not None
+        else None
+    )
+
+    component_values["T"] = T
+
+    attack_pressure = calculate_pressure_factor(
+        selected_shot,
+        df,
+        shooter_slot=shooter_slot
+    )
+
+    component_values["P"] = attack_pressure
+
+    opponent_positions = get_opponent_positions(
+        selected_shot
+    )
 
     if not opponent_positions:
-        return None
-
-    pressure_values = df[df["EventType"] == "Shot"].apply(
-        calculate_shot_pressure,
-        axis=1
-    ).dropna()
-
-    pressure = calculate_pressure(
-        shot_x,
-        shot_y,
-        opponent_positions
-    )
-
-    if pressure_values.empty:
-        return None
-
-    attack_pressure = calculate_attack_pressure(
-        pressure,
-        pressure_values.min(),
-        pressure_values.max()
-    )
+        return result(None)
 
     coverage_result = calculate_shot_line_coverage(
         shooter_x=shot_x,
@@ -306,19 +457,51 @@ def calculate_attack_score_for_shot(
 
     coverage_factor = coverage_result["coverage_factor"]
 
-    D = max(0, min(100, 100 * (1 - distance / 30)))
-    A = max(0, min(100, 100 * (1 - angle / 90)))
-    V = max(0, min(100, shot_speed))
-    T = (
-        max(0, min(100, 100 * (1 - entry_to_shot / 60)))
-        if entry_to_shot is not None
-        else None
+    component_values["C_L"] = coverage_factor
+
+    goalie_positions = []
+
+    for slot in [1, 7]:
+        position = parse_coordinate(
+            selected_shot[f"StartPlayerCoordinates{slot}"]
+        )
+
+        if position is not None:
+            goalie_positions.append({
+                "slot": slot,
+                "x": position[0],
+                "y": position[1]
+            })
+
+    if len(goalie_positions) != 2:
+        return result(None)
+
+    goalie = min(
+        goalie_positions,
+        key=lambda player: (
+            (player["x"] - goal_x) ** 2
+            + player["y"] ** 2
+        )
     )
-    return calculate_attack_score(
+
+    goalie_score = calculate_goalie_positioning_score(
+        puck=parse_coordinate(
+            selected_shot["EventStartCoordinate"]
+        ),
+        goalie=(goalie["x"], goalie["y"]),
+        goal=(goal_x, 0)
+    )
+
+    component_values["G"] = goalie_score
+
+    attack_score = calculate_attack_score(
         D=D,
         A=A,
         V=V,
         T=T,
         P=attack_pressure,
-        C_L=coverage_factor
+        C_L=coverage_factor,
+        G=goalie_score
     )
+
+    return result(attack_score)

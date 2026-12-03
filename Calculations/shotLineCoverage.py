@@ -11,31 +11,6 @@ def calculate_shot_line_coverage(
     goal_y=0,
     r=DEFENDER_RADIUS
 ):
-    """
-    Calculates the percentage of the visible goal angle
-    covered by opposing defenders.
-
-    Parameters
-    ----------
-    shooter_x, shooter_y : float
-        Position of the shooter.
-    defender_positions : list of tuples
-        Positions of opposing skaters (x, y).
-    goal_x : float
-        Target goal position: 26 or -26.
-    goal_y : float
-        Center of the goal (default: 0).
-    r : float
-        Assumed defender radius (default: 0.4 m).
-
-    Returns
-    -------
-    dict
-        covered_angle: Total covered angle in radians.
-        goal_angle: Visible goal angle in radians.
-        coverage: Percentage of the goal angle covered.
-        coverage_factor: 100 - coverage.
-    """
 
     post1 = (goal_x, goal_y - GOAL_WIDTH / 2)
     post2 = (goal_x, goal_y + GOAL_WIDTH / 2)
